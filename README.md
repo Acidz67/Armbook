@@ -15,13 +15,13 @@ You need an internet connection for the first run. The built-in Wi-Fi won't work
 1. **Run the setup:**
 
    ```bash
-   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/setup.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/Acidz67/Armbook/main/setup.sh | bash
    ```
 
    Or clone it first:
 
    ```bash
-   git clone https://github.com/OWNER/REPO.git && cd REPO && ./setup.sh
+   git clone https://github.com/Acidz67/Armbook.git && cd Armbook && ./setup.sh
    ```
 
    This downloads the Asus "Qualcomm Board Support Package" for Windows (about 370 MB) straight from Asus. It checks the checksum when one is known, extracts the firmware and installs it.

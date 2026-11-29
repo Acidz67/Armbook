@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # One-command setup for the Asus Zenbook A14 on Fedora.
 #
-#   curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/setup.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/Acidz67/Armbook/main/setup.sh | bash
 #
 # or, from a clone:   ./setup.sh
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/OWNER/REPO.git}"
+REPO_URL="${REPO_URL:-https://github.com/Acidz67/Armbook.git}"
 DEST="${DEST:-$HOME/zenbook-a14-fedora}"
 
 # When piped from curl there is no repo next to us: clone it and re-run.
