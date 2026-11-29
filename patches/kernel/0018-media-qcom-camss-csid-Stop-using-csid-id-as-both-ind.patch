@@ -1,0 +1,275 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Bryan O'Donoghue <bryan.odonoghue@linaro.org>
+Date: Fri, 27 Nov 2026 04:15:31 +0000
+Subject: [PATCH 18/34] media: qcom: camss: csid: Stop using csid->id as both
+ index and identifier
+
+We have thus far used csid->id as both a hardware identifier and as an
+index to the array of CSI devices.
+
+This is obviously not correct, but has thus far not been obviously
+damaging. Removing a piece of dark silicon CSID2 on x1e80100 we see that
+the reliance of csid->id as both hardware id and index is a brittle
+happenstance.
+
+A previous patch enumerated a .id field in the CSID resources structure.
+The purpose of the id field is to denote hardware identifier.
+
+Instead of maintaining both an hw_id and index field in the CSI
+data-structure pass the struct resource field to csid->id.
+
+Use helper functions from a previous commit to differentiate between CSID
+hardware-id and CSID index where appropriate.
+
+A level of granularity doing csid_index() and csid_hwid() in separate
+patches wouldn't work as we need to change the subdev_init() index and the
+meaning of that index atomically.
+
+Signed-off-by: Bryan O'Donoghue <bryan.odonoghue@linaro.org>
+Reviewed-by: Nihal Kumar Gupta <nihal.gupta@oss.qualcomm.com>
+Tested-by: Nihal Kumar Gupta <nihal.gupta@oss.qualcomm.com> # Monaco EVK
+
+[local: backported to v7.2.11: csid.c/csid.h hunks applied by hand; no err_parent_put path in this tree]
+---
+ .../platform/qcom/camss/camss-csid-340.c      |  6 ++--
+ .../platform/qcom/camss/camss-csid-680.c      |  4 +--
+ .../platform/qcom/camss/camss-csid-gen3.c     |  4 +--
+ .../media/platform/qcom/camss/camss-csid.c    | 32 +++++++++++++------
+ .../media/platform/qcom/camss/camss-csid.h    | 17 ++++++++++
+ .../media/platform/qcom/camss/camss-csiphy.c  |  2 +-
+ drivers/media/platform/qcom/camss/camss.c     |  3 +-
+ 7 files changed, 49 insertions(+), 19 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-csid-340.c b/drivers/media/platform/qcom/camss/camss-csid-340.c
+index eca3f07b8..6a3bde65a 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid-340.c
++++ b/drivers/media/platform/qcom/camss/camss-csid-340.c
+@@ -121,7 +121,7 @@ static void __csid_configure_stream(struct csid_device *csid, u8 enable, u8 port
+ 		val |= CSID_CFG0_ENABLE;
+ 
+ 	dev_dbg(csid->camss->dev, "CSID%u: Stream %s (dt:0x%x df=0x%x port=%u vc=%u)\n",
+-		csid->id, enable ? "enable" : "disable", format->data_type,
++		csid_hwid(csid), enable ? "enable" : "disable", format->data_type,
+ 		format->decode_format, port, vc);
+ 
+ 	writel_relaxed(val, csid->base + CSID_CFG0(iface));
+@@ -157,11 +157,11 @@ static int csid_reset(struct csid_device *csid)
+ 	time = wait_for_completion_timeout(&csid->reset_complete,
+ 					   msecs_to_jiffies(CSID_RESET_TIMEOUT_MS));
+ 	if (!time) {
+-		dev_err(csid->camss->dev, "CSID%u: reset timeout\n", csid->id);
++		dev_err(csid->camss->dev, "CSID%u: reset timeout\n", csid_hwid(csid));
+ 		return -EIO;
+ 	}
+ 
+-	dev_dbg(csid->camss->dev, "CSID%u: reset done\n", csid->id);
++	dev_dbg(csid->camss->dev, "CSID%u: reset done\n", csid_hwid(csid));
+ 
+ 	return 0;
+ }
+diff --git a/drivers/media/platform/qcom/camss/camss-csid-680.c b/drivers/media/platform/qcom/camss/camss-csid-680.c
+index 345a67c8f..280ff5eba 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid-680.c
++++ b/drivers/media/platform/qcom/camss/camss-csid-680.c
+@@ -228,7 +228,7 @@ static void __csid_configure_top(struct csid_device *csid)
+ 
+ 	val = CSID_TOP_IO_PATH_CFG0_OUTPUT_IFE_EN | CSID_TOP_IO_PATH_CFG0_INTERNAL_CSID;
+ 	writel(val, csid->camss->csid_wrapper_base +
+-	    CSID_TOP_IO_PATH_CFG0(csid->id));
++	       CSID_TOP_IO_PATH_CFG0(csid_hwid(csid)));
+ }
+ 
+ static void __csid_configure_rdi_stream(struct csid_device *csid, u8 enable, u8 port, u8 vc)
+@@ -399,7 +399,7 @@ static irqreturn_t csid_isr(int irq, void *dev)
+ 			csid_rup_complete(csid, i);
+ 
+ 		if (buf_done_val & BIT(BUF_DONE_IRQ_STATUS_RDI_OFFSET + i))
+-			camss_buf_done(csid->camss, csid->id, i);
++			camss_buf_done(csid->camss, csid_index(csid), i);
+ 	}
+ 
+ 	/* Issue clear command */
+diff --git a/drivers/media/platform/qcom/camss/camss-csid-gen3.c b/drivers/media/platform/qcom/camss/camss-csid-gen3.c
+index 0fdbf75fb..a0625bd8e 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid-gen3.c
++++ b/drivers/media/platform/qcom/camss/camss-csid-gen3.c
+@@ -154,7 +154,7 @@ static void __csid_configure_wrapper(struct csid_device *csid)
+ 		return;
+ 
+ 	val = OUTPUT_IFE_EN | INTERNAL_CSID;
+-	writel(val, csid->camss->csid_wrapper_base + CSID_IO_PATH_CFG0(csid->id));
++	writel(val, csid->camss->csid_wrapper_base + CSID_IO_PATH_CFG0(csid_hwid(csid)));
+ }
+ 
+ static void __csid_configure_rdi_stream(struct csid_device *csid, u8 enable, u8 port, u8 vc)
+@@ -289,7 +289,7 @@ static irqreturn_t csid_isr(int irq, void *dev)
+ 				 * CSID from VFE. Once CSID received bus done, need notify
+ 				 * VFE of this event. Trigger VFE to handle bus done process.
+ 				 */
+-				camss_buf_done(csid->camss, csid->id, i);
++				camss_buf_done(csid->camss, csid_index(csid), i);
+ 			}
+ 		}
+ 
+diff --git a/drivers/media/platform/qcom/camss/camss-csid.c b/drivers/media/platform/qcom/camss/camss-csid.c
+index 48459b46a..4ddc17233 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid.c
++++ b/drivers/media/platform/qcom/camss/camss-csid.c
+@@ -616,7 +616,7 @@ u32 csid_hw_version(struct csid_device *csid)
+ 	hw_rev = (hw_version >> HW_VERSION_REVISION) & 0xFFF;
+ 	hw_step = (hw_version >> HW_VERSION_STEPPING) & 0xFFFF;
+ 	dev_dbg(csid->camss->dev, "CSID:%d HW Version = %u.%u.%u\n",
+-		csid->id, hw_gen, hw_rev, hw_step);
++		csid_hwid(csid), hw_gen, hw_rev, hw_step);
+ 
+ 	return hw_version;
+ }
+@@ -690,7 +690,7 @@ static int csid_set_power(struct v4l2_subdev *sd, int on)
+ 		 * switching on the CSID. Do so unconditionally, as there is no
+ 		 * drawback in following the same powering order on older SoCs.
+ 		 */
+-		ret = csid->res->parent_dev_ops->get(camss, csid->id);
++		ret = csid->res->parent_dev_ops->get(camss, csid_index(csid));
+ 		if (ret < 0)
+ 			return ret;
+ 
+@@ -742,7 +742,7 @@ static int csid_set_power(struct v4l2_subdev *sd, int on)
+ 		regulator_bulk_disable(csid->num_supplies,
+ 				       csid->supplies);
+ 		pm_runtime_put_sync(dev);
+-		csid->res->parent_dev_ops->put(camss, csid->id);
++		csid->res->parent_dev_ops->put(camss, csid_index(csid));
+ 	}
+ 
+ 	return ret;
+@@ -1099,9 +1099,11 @@ int msm_csid_subdev_init(struct camss *camss, struct csid_device *csid,
+ 	struct platform_device *pdev = to_platform_device(dev);
+ 	int i, j;
+ 	int ret;
++	u8 idx;
+ 
+ 	csid->camss = camss;
+ 	csid->id = id;
++	idx = csid_index(csid);
+ 	csid->res = &res->csid;
+ 
+ 	if (dev_WARN_ONCE(dev, !csid->res->parent_dev_ops,
+@@ -1118,11 +1120,11 @@ int msm_csid_subdev_init(struct camss *camss, struct csid_device *csid,
+ 		 * between the VFE "top" and "bus" registers. this requires
+ 		 * VFE to be initialized before CSID
+ 		 */
+-		if (id >= 2) /* VFE/CSID lite */
+-			csid->base = csid->res->parent_dev_ops->get_base_address(camss, id)
++		if (idx >= 2) /* VFE/CSID lite */
++			csid->base = csid->res->parent_dev_ops->get_base_address(camss, idx)
+ 				+ VFE_480_LITE_CSID_OFFSET;
+ 		else
+-			csid->base = csid->res->parent_dev_ops->get_base_address(camss, id)
++			csid->base = csid->res->parent_dev_ops->get_base_address(camss, idx)
+ 				 + VFE_480_CSID_OFFSET;
+ 	} else {
+ 		csid->base = devm_platform_ioremap_resource_byname(pdev, res->reg[0]);
+@@ -1138,7 +1140,7 @@ int msm_csid_subdev_init(struct camss *camss, struct csid_device *csid,
+ 
+ 	csid->irq = ret;
+ 	snprintf(csid->irq_name, sizeof(csid->irq_name), "%s_%s%d",
+-		 dev_name(dev), MSM_CSID_NAME, csid->id);
++		 dev_name(dev), MSM_CSID_NAME, csid_hwid(csid));
+ 	ret = devm_request_irq(dev, csid->irq, csid->res->hw_ops->isr,
+ 			       IRQF_TRIGGER_RISING | IRQF_NO_AUTOEN,
+ 			       csid->irq_name, csid);
+@@ -1213,7 +1215,7 @@ void msm_csid_get_csid_id(struct media_entity *entity, u8 *id)
+ 	struct v4l2_subdev *sd = media_entity_to_v4l2_subdev(entity);
+ 	struct csid_device *csid = v4l2_get_subdevdata(sd);
+ 
+-	*id = csid->id;
++	*id = csid_hwid(csid);
+ }
+ 
+ /*
+@@ -1315,6 +1317,16 @@ static int csid_link_setup(struct media_entity *entity,
+ 	return 0;
+ }
+ 
++unsigned int csid_index(struct csid_device *csid)
++{
++	return csid - csid->camss->csid;
++}
++
++u8 csid_hwid(struct csid_device *csid)
++{
++	return csid->id;
++}
++
+ static const struct v4l2_subdev_core_ops csid_core_ops = {
+ 	.s_power = csid_set_power,
+ 	.subscribe_event = v4l2_ctrl_subdev_subscribe_event,
+@@ -1368,7 +1380,7 @@ int msm_csid_register_entity(struct csid_device *csid,
+ 	sd->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE |
+ 		     V4L2_SUBDEV_FL_HAS_EVENTS;
+ 	snprintf(sd->name, ARRAY_SIZE(sd->name), "%s%d",
+-		 MSM_CSID_NAME, csid->id);
++		 MSM_CSID_NAME, csid_hwid(csid));
+ 	v4l2_set_subdevdata(sd, csid);
+ 
+ 	if (csid->testgen.nmodes != CSID_PAYLOAD_MODE_DISABLED) {
+@@ -1442,5 +1454,5 @@ void msm_csid_unregister_entity(struct csid_device *csid)
+ 
+ inline bool csid_is_lite(struct csid_device *csid)
+ {
+-	return csid->camss->res->csid_res[csid->id].csid.is_lite;
++	return csid->res->is_lite;
+ }
+diff --git a/drivers/media/platform/qcom/camss/camss-csid.h b/drivers/media/platform/qcom/camss/camss-csid.h
+index bdaa5ead6..fe2e2391e 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid.h
++++ b/drivers/media/platform/qcom/camss/camss-csid.h
+@@ -249,4 +249,21 @@ u32 csid_hw_version(struct csid_device *csid);
+ u32 csid_src_pad_code(struct csid_device *csid, u32 sink_code,
+ 		      unsigned int match_format_idx, u32 match_code);
+ 
++/*
++ * csid_index - Get the index of a CSI decoder
++ * @csid: CSID device
++ *
++ * Return the index of the CSI device.
++ */
++unsigned int csid_index(struct csid_device *csid);
++
++/*
++ * csid_hwid - Return the hardware id of the CSI device
++ *
++ * @csid: CSID device
++ *
++ * @Return CSI hw id
++ */
++u8 csid_hwid(struct csid_device *csid);
++
+ #endif /* QC_MSM_CAMSS_CSID_H */
+diff --git a/drivers/media/platform/qcom/camss/camss-csiphy.c b/drivers/media/platform/qcom/camss/camss-csiphy.c
+index e00748dd8..30e345401 100644
+--- a/drivers/media/platform/qcom/camss/camss-csiphy.c
++++ b/drivers/media/platform/qcom/camss/camss-csiphy.c
+@@ -866,7 +866,7 @@ static int csiphy_link_setup(struct media_entity *entity,
+ 		sd = media_entity_to_v4l2_subdev(remote->entity);
+ 		csid = v4l2_get_subdevdata(sd);
+ 
+-		csiphy->cfg.csid_id = csid->id;
++		csiphy->cfg.csid_id = csid_hwid(csid);
+ 	}
+ 
+ 	return 0;
+diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
+index e311f0c53..c0b91a502 100644
+--- a/drivers/media/platform/qcom/camss/camss.c
++++ b/drivers/media/platform/qcom/camss/camss.c
+@@ -5016,7 +5016,8 @@ static int camss_init_subdevices(struct camss *camss)
+ 
+ 	for (i = 0; i < camss->res->csid_num; i++) {
+ 		ret = msm_csid_subdev_init(camss, &camss->csid[i],
+-					   &res->csid_res[i], i);
++					   &res->csid_res[i],
++					   res->csid_res[i].csid.id);
+ 		if (ret < 0) {
+ 			dev_err(camss->dev,
+ 				"Failed to init csid%d sub-device: %d\n",

@@ -1,0 +1,162 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zenbook-a14-fedora <zenbook-a14-fedora@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 17:20:59 +0000
+Subject: [PATCH 29/34] media: i2c: ov02c10: autosuspend, minimum off time and
+ set-mode retry (local)
+
+Camera apps may stop/start the stream several times within ~170 ms.
+Powering the sensor down and straight back up made the first CCI write
+time out ('failed to set mode'). Use 1 s runtime-PM autosuspend so rapid
+restarts keep the sensor powered, enforce 50 ms minimum off time, and
+power cycle + retry once if the mode write still fails.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ drivers/media/i2c/ov02c10.c | 53 +++++++++++++++++++++++++++++++++----
+ 1 file changed, 48 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/media/i2c/ov02c10.c b/drivers/media/i2c/ov02c10.c
+index cf93d3603..9a4e93f1b 100644
+--- a/drivers/media/i2c/ov02c10.c
++++ b/drivers/media/i2c/ov02c10.c
+@@ -6,6 +6,7 @@
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
++#include <linux/ktime.h>
+ #include <linux/module.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/regmap.h>
+@@ -389,8 +390,20 @@ struct ov02c10 {
+ 	/* MIPI lane info */
+ 	u32 link_freq_index;
+ 	u8 mipi_lanes;
++
++	/* time of the last power-off, to enforce a minimum off period */
++	ktime_t power_off_time;
+ };
+ 
++/*
++ * Rapid stop/start cycles (e.g. a camera app restarting the stream three
++ * times within ~170 ms) can power the sensor back up before its rails have
++ * discharged, and the first CCI write then times out. Keep the sensor powered
++ * for a while after the last user, and enforce a minimum off time.
++ */
++#define OV02C10_AUTOSUSPEND_DELAY_MS	1000
++#define OV02C10_MIN_OFF_TIME_US		50000
++
+ static inline struct ov02c10 *to_ov02c10(struct v4l2_subdev *subdev)
+ {
+ 	return container_of(subdev, struct ov02c10, sd);
+@@ -477,7 +490,7 @@ static int ov02c10_set_ctrl(struct v4l2_ctrl *ctrl)
+ 		break;
+ 	}
+ 
+-	pm_runtime_put(ov02c10->dev);
++	pm_runtime_put_autosuspend(ov02c10->dev);
+ 
+ 	return ret;
+ }
+@@ -581,6 +594,9 @@ static void ov02c10_update_pad_format(const struct ov02c10_mode *mode,
+ 	fmt->field = V4L2_FIELD_NONE;
+ }
+ 
++static int ov02c10_power_off(struct device *dev);
++static int ov02c10_power_on(struct device *dev);
++
+ static int ov02c10_enable_streams(struct v4l2_subdev *sd,
+ 				  struct v4l2_subdev_state *state,
+ 				  u32 pad, u64 streams_mask)
+@@ -599,8 +615,23 @@ static int ov02c10_enable_streams(struct v4l2_subdev *sd,
+ 	ret = regmap_multi_reg_write(ov02c10->regmap,
+ 				     reg_sequence, sequence_length);
+ 	if (ret) {
+-		dev_err(ov02c10->dev, "failed to set mode\n");
+-		goto out;
++		/*
++		 * The sensor sometimes does not answer the first CCI transfer
++		 * after a fast power cycle. Power cycle it once more and retry.
++		 */
++		dev_warn(ov02c10->dev,
++			 "failed to set mode (%d), power cycling and retrying\n",
++			 ret);
++		ov02c10_power_off(ov02c10->dev);
++		ret = ov02c10_power_on(ov02c10->dev);
++		if (!ret)
++			ret = regmap_multi_reg_write(ov02c10->regmap,
++						     reg_sequence,
++						     sequence_length);
++		if (ret) {
++			dev_err(ov02c10->dev, "failed to set mode\n");
++			goto out;
++		}
+ 	}
+ 
+ 	reg_sequence = mode->lane_settings[ov02c10->mipi_lanes - 1];
+@@ -619,7 +650,7 @@ static int ov02c10_enable_streams(struct v4l2_subdev *sd,
+ 	ret = cci_write(ov02c10->regmap, OV02C10_REG_STREAM_CONTROL, 1, NULL);
+ out:
+ 	if (ret)
+-		pm_runtime_put(ov02c10->dev);
++		pm_runtime_put_autosuspend(ov02c10->dev);
+ 
+ 	return ret;
+ }
+@@ -631,7 +662,7 @@ static int ov02c10_disable_streams(struct v4l2_subdev *sd,
+ 	struct ov02c10 *ov02c10 = to_ov02c10(sd);
+ 
+ 	cci_write(ov02c10->regmap, OV02C10_REG_STREAM_CONTROL, 0, NULL);
+-	pm_runtime_put(ov02c10->dev);
++	pm_runtime_put_autosuspend(ov02c10->dev);
+ 
+ 	return 0;
+ }
+@@ -667,6 +698,8 @@ static int ov02c10_power_off(struct device *dev)
+ 
+ 	clk_disable_unprepare(ov02c10->img_clk);
+ 
++	ov02c10->power_off_time = ktime_get_boottime();
++
+ 	return 0;
+ }
+ 
+@@ -674,8 +707,13 @@ static int ov02c10_power_on(struct device *dev)
+ {
+ 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
+ 	struct ov02c10 *ov02c10 = to_ov02c10(sd);
++	s64 off_us;
+ 	int ret;
+ 
++	off_us = ktime_us_delta(ktime_get_boottime(), ov02c10->power_off_time);
++	if (ov02c10->power_off_time && off_us < OV02C10_MIN_OFF_TIME_US)
++		fsleep(OV02C10_MIN_OFF_TIME_US - off_us);
++
+ 	ret = clk_prepare_enable(ov02c10->img_clk);
+ 	if (ret < 0) {
+ 		dev_err(dev, "failed to enable imaging clock: %d", ret);
+@@ -867,6 +905,7 @@ static void ov02c10_remove(struct i2c_client *client)
+ 	v4l2_subdev_cleanup(sd);
+ 	media_entity_cleanup(&sd->entity);
+ 	v4l2_ctrl_handler_free(sd->ctrl_handler);
++	pm_runtime_dont_use_autosuspend(ov02c10->dev);
+ 	pm_runtime_disable(ov02c10->dev);
+ 	if (!pm_runtime_status_suspended(ov02c10->dev)) {
+ 		ov02c10_power_off(ov02c10->dev);
+@@ -949,6 +988,9 @@ static int ov02c10_probe(struct i2c_client *client)
+ 	}
+ 
+ 	pm_runtime_set_active(ov02c10->dev);
++	pm_runtime_set_autosuspend_delay(ov02c10->dev,
++					 OV02C10_AUTOSUSPEND_DELAY_MS);
++	pm_runtime_use_autosuspend(ov02c10->dev);
+ 	pm_runtime_enable(ov02c10->dev);
+ 
+ 	ret = v4l2_async_register_subdev_sensor(&ov02c10->sd);
+@@ -962,6 +1004,7 @@ static int ov02c10_probe(struct i2c_client *client)
+ 	return 0;
+ 
+ probe_error_v4l2_subdev_cleanup:
++	pm_runtime_dont_use_autosuspend(ov02c10->dev);
+ 	pm_runtime_disable(ov02c10->dev);
+ 	pm_runtime_set_suspended(ov02c10->dev);
+ 	v4l2_subdev_cleanup(&ov02c10->sd);

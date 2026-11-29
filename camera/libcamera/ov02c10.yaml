@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: CC0-1.0
+# OV02C10 on ASUS Zenbook A14 (UX3407QA), libcamera simple/soft ISP, v0.7.x
+%YAML 1.1
+---
+version: 1
+algorithms:
+  # Sensor BLC target is 0x40 @10 bit (reg 0x4002/0x4003) -> 64 << 6 = 4096 @16 bit
+  - BlackLevel:
+      blackLevel: 4096
+  - Awb:
+  # CCM taken from the ASUS/Qualcomm tuning (com.qti.tuned.ov02c10, mid-CCT set);
+  # rows sum to 1.0 so greys stay grey.
+  - Ccm:
+      ccms:
+        - ct: 5000
+          ccm: [ 1.502, -0.449, -0.053,
+                -0.046,  1.062, -0.016,
+                -0.205, -0.406,  1.611 ]
+  - Adjust:
+  - Agc:
+...

@@ -1,0 +1,13 @@
+*.mbn
+*.elf
+*.bin
+*.exe
+*.zip
+*.cab
+zenbook-a14-report-*.txt
+__pycache__/
+*.rpm
+*.tar.xz
+*.tar.gz
+*.raw
+*.pgm

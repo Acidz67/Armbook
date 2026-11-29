@@ -1,0 +1,183 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zenbook-a14-fedora <zenbook-a14-fedora@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 01:52:31 +0000
+Subject: [PATCH 26/34] arm64: dts: qcom: x1-asus-zenbook-a14: enable OV02C10
+ RGB camera (local)
+
+Describe the OV02C10 RGB sensor on CCI1 bus 1 / CSIPHY4 for the X1P42100
+(Purwa) Zenbook A14 (UX3407QA), written in the style of the T14s / Yoga
+Slim 7x nodes from "arm64: dts: qcom: Add x1e/Hamoa camera DTSI" v8.
+
+Board data (reset GPIO 237, MCLK4 on gpio100, privacy LED on gpio110,
+l7b 2.8V for AVDD/DVDD, pm8010 l3m 1.8V for DOVDD) comes from
+"arm64: dts: qcom: x1-asus-zenbook-a14: Add on OV02C10 RGB sensor on
+CSIPHY4" by Aleksandrs Vinarskis / Ramshouriesh (HM1092 series v1, 1/9
+and the RGB part of 5/9), which extracted it from the Windows AeoB files.
+
+Purwa CAMSS only has CSIPHY0 and CSIPHY4 and camss uses the input port
+number as the CSIPHY index, so the sensor is routed through camss port@1
+(CSIPHY4 on X1P42100). Everything is in the x1p42100 A14 dtsi so the
+X1E80100 A14 is unaffected; the shared dtsi only gains a privacy_led
+label. HM1092 (IR camera) is intentionally not included.
+
+Link: https://patchwork.kernel.org/project/linux-arm-msm/patch/20260610-a14-himax-hm1092-v1-5-0c9907da47ed@gmail.com/
+---
+ .../boot/dts/qcom/x1-asus-zenbook-a14.dtsi    |   2 +-
+ .../dts/qcom/x1p42100-asus-zenbook-a14.dtsi   | 120 ++++++++++++++++++
+ 2 files changed, 121 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi b/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
+index 59cbbfbce..405f394b3 100644
+--- a/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
++++ b/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
+@@ -108,7 +108,7 @@ leds {
+ 		pinctrl-0 = <&cam_indicator_en>;
+ 		pinctrl-names = "default";
+ 
+-		led-camera-indicator {
++		privacy_led: led-camera-indicator {
+ 			label = "white:camera-indicator";
+ 			function = LED_FUNCTION_INDICATOR;
+ 			color = <LED_COLOR_ID_WHITE>;
+diff --git a/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi b/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi
+index 7f5860d2b..aae478d0f 100644
+--- a/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi
++++ b/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi
+@@ -6,6 +6,9 @@
+ 
+ /dts-v1/;
+ 
++#include <dt-bindings/media/video-interfaces.h>
++#include <dt-bindings/media/video-interface-devices.h>
++
+ #include "purwa.dtsi"
+ #include "x1-asus-zenbook-a14.dtsi"
+ 
+@@ -77,6 +80,105 @@ vreg_pmu_rfa_1p7: ldo9 {
+ 	};
+ };
+ 
++&apps_rsc {
++	regulators-0 {
++		vreg_l7b_2p8: ldo7 {
++			regulator-name = "vreg_l7b_2p8";
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <2800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
++
++	regulators-8 {
++		compatible = "qcom,pm8010-rpmh-regulators";
++		qcom,pmic-id = "m";
++
++		vdd-l3-l4-supply = <&vreg_s4c_1p8>;
++		vdd-l7-supply = <&vreg_bob1>;
++
++		vreg_l3m_1p8: ldo3 {
++			regulator-name = "vreg_l3m_1p8";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
++};
++
++&camss {
++	status = "okay";
++};
++
++/*
++ * On X1P42100 (Purwa) CAMSS only has CSIPHY0 and CSIPHY4, and the camss
++ * input port number is used as the index into that list: port@1 is
++ * CSIPHY4 here (port@3 is only valid on the full X1E80100 CAMSS).
++ */
++&camss_csiphy1_in_port {
++	camss_csiphy4_inep: endpoint {
++		data-lanes = <1 2>;
++		remote-endpoint = <&csiphy4_out_ep>;
++	};
++};
++
++&cci1 {
++	status = "okay";
++};
++
++&cci1_i2c1 {
++	camera@36 {
++		compatible = "ovti,ov02c10";
++		reg = <0x36>;
++
++		reset-gpios = <&tlmm 237 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_rgb_default>;
++
++		leds = <&privacy_led>;
++		led-names = "privacy";
++
++		clocks = <&camcc CAM_CC_MCLK4_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK4_CLK>;
++		assigned-clock-rates = <19200000>;
++
++		orientation = <MEDIA_ORIENTATION_FRONT>;
++
++		avdd-supply = <&vreg_l7b_2p8>;
++		dvdd-supply = <&vreg_l7b_2p8>;
++		dovdd-supply = <&vreg_l3m_1p8>;
++
++		port {
++			ov02c10_ep: endpoint {
++				data-lanes = <1 2>;
++				link-frequencies = /bits/ 64 <400000000>;
++				remote-endpoint = <&csiphy4_in_ep>;
++			};
++		};
++	};
++};
++
++&csiphy4 {
++	vdda-0p9-supply = <&vreg_l2c_0p8>;
++	vdda-1p2-supply = <&vreg_l1c_1p2>;
++
++	status = "okay";
++};
++
++&csiphy4_in_port {
++	csiphy4_in_ep: endpoint {
++		bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
++		data-lanes = <1 2>;
++		remote-endpoint = <&ov02c10_ep>;
++	};
++};
++
++&csiphy4_out_port {
++	csiphy4_out_ep: endpoint {
++		remote-endpoint = <&camss_csiphy4_inep>;
++	};
++};
++
+ &gpu {
+ 	status = "okay";
+ };
+@@ -136,3 +238,21 @@ bluetooth {
+ 		max-speed = <3000000>;
+ 	};
+ };
++
++&tlmm {
++	cam_rgb_default: cam-rgb-default-state {
++		mclk-pins {
++			pins = "gpio100";
++			function = "cam_aon";
++			drive-strength = <16>;
++			bias-disable;
++		};
++
++		reset-n-pins {
++			pins = "gpio237";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++};

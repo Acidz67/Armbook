@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zenbook-a14-fedora <zenbook-a14-fedora@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 17:20:59 +0000
+Subject: [PATCH 28/34] media: qcom: camss: stop started subdevs when pipeline
+ start fails (local)
+
+If a subdev further upstream (typically the sensor) fails s_stream(1),
+video_start_streaming() returned without stopping the VFE/CSID/CSIPHY it
+had already started, leaving them flagged as streaming. Every later
+STREAMON then hit the v4l2-subdev s_stream WARN and the pipeline stayed
+wedged until reboot. Walk the pipeline again and stop the started ones.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../media/platform/qcom/camss/camss-video.c   | 33 ++++++++++++++++++-
+ 1 file changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
+index 0852eb6f1..323ce5c31 100644
+--- a/drivers/media/platform/qcom/camss/camss-video.c
++++ b/drivers/media/platform/qcom/camss/camss-video.c
+@@ -249,6 +249,35 @@ static int video_prepare_streaming(struct vb2_queue *q)
+ 	return ret;
+ }
+ 
++/*
++ * Stop every subdev in the pipeline that is currently streaming. Used to undo
++ * a partially started pipeline: without it the already started VFE/CSID/
++ * CSIPHY stay enabled when a later entity (e.g. the sensor) fails to start,
++ * and every subsequent STREAMON finds them in an inconsistent state.
++ */
++static void video_stop_started_subdevs(struct camss_video *video)
++{
++	struct media_entity *entity = &video->vdev.entity;
++	struct v4l2_subdev *subdev;
++	struct media_pad *pad;
++
++	while (1) {
++		pad = &entity->pads[0];
++		if (!(pad->flags & MEDIA_PAD_FL_SINK))
++			break;
++
++		pad = media_pad_remote_pad_first(pad);
++		if (!pad || !is_media_entity_v4l2_subdev(pad->entity))
++			break;
++
++		entity = pad->entity;
++		subdev = media_entity_to_v4l2_subdev(entity);
++
++		if (subdev->s_stream_enabled)
++			v4l2_subdev_call(subdev, video, s_stream, 0);
++	}
++}
++
+ static int video_start_streaming(struct vb2_queue *q, unsigned int count)
+ {
+ 	struct camss_video *video = vb2_get_drv_priv(q);
+@@ -283,11 +312,13 @@ static int video_start_streaming(struct vb2_queue *q, unsigned int count)
+ 
+ 		ret = v4l2_subdev_call(subdev, video, s_stream, 1);
+ 		if (ret < 0 && ret != -ENOIOCTLCMD)
+-			goto error;
++			goto error_stop_subdevs;
+ 	}
+ 
+ 	return 0;
+ 
++error_stop_subdevs:
++	video_stop_started_subdevs(video);
+ error:
+ 	video_device_pipeline_stop(vdev);
+ 

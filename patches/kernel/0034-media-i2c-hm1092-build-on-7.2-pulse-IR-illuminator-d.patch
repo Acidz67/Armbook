@@ -1,0 +1,334 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zenbook-a14-fedora <zenbook-a14-fedora@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 17:33:42 +0000
+Subject: [PATCH 34/34] media: i2c: hm1092: build on 7.2, pulse IR illuminator;
+ dts: A14 Purwa HM1092 wiring (local)
+
+- get_selection: drop client_info argument (7.3 API) for v7.2
+- port the PM8550 IR flash strobe from the A14 v1 series (optional
+  'leds' phandle), register as plain async subdev
+- x1p42100 A14: HM1092 @0x24 on CCI0 bus 0, CSIPHY0 (camss port@0),
+  1 lane, MCLK0 19.2 MHz, reset gpio109, l7m 2.912 V / l4m 1.8 V,
+  PM8550 flash channel 4 as IR illuminator
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../dts/qcom/x1p42100-asus-zenbook-a14.dtsi   | 108 ++++++++++++++++++
+ drivers/media/i2c/hm1092.c                    |  99 +++++++++++++++-
+ 2 files changed, 205 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi b/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi
+index aae478d0f..4422c613c 100644
+--- a/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi
++++ b/arch/arm64/boot/dts/qcom/x1p42100-asus-zenbook-a14.dtsi
+@@ -103,6 +103,20 @@ vreg_l3m_1p8: ldo3 {
+ 			regulator-max-microvolt = <1800000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 		};
++
++		vreg_l4m_1p8: ldo4 {
++			regulator-name = "vreg_l4m_1p8";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
++		vreg_l7m_2p9: ldo7 {
++			regulator-name = "vreg_l7m_2p9";
++			regulator-min-microvolt = <2912000>;
++			regulator-max-microvolt = <2912000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
+ 	};
+ };
+ 
+@@ -115,6 +129,13 @@ &camss {
+  * input port number is used as the index into that list: port@1 is
+  * CSIPHY4 here (port@3 is only valid on the full X1E80100 CAMSS).
+  */
++&camss_csiphy0_in_port {
++	camss_csiphy0_inep: endpoint {
++		data-lanes = <1>;
++		remote-endpoint = <&csiphy0_out_ep>;
++	};
++};
++
+ &camss_csiphy1_in_port {
+ 	camss_csiphy4_inep: endpoint {
+ 		data-lanes = <1 2>;
+@@ -122,6 +143,43 @@ camss_csiphy4_inep: endpoint {
+ 	};
+ };
+ 
++&cci0 {
++	status = "okay";
++};
++
++&cci0_i2c0 {
++	/* Himax HM1092 mono NIR sensor (Windows Hello IR camera) on CSIPHY0 */
++	camera@24 {
++		compatible = "himax,hm1092";
++		reg = <0x24>;
++
++		reset-gpios = <&tlmm 109 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_ir_default>;
++
++		clocks = <&camcc CAM_CC_MCLK0_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK0_CLK>;
++		assigned-clock-rates = <19200000>;
++
++		orientation = <MEDIA_ORIENTATION_FRONT>;
++
++		/* PM8550 IR illuminator, pulsed by the driver while streaming */
++		leds = <&ir_flash>;
++
++		avdd-supply = <&vreg_l7m_2p9>;
++		dvdd-supply = <&vreg_l7m_2p9>;
++		dovdd-supply = <&vreg_l4m_1p8>;
++
++		port {
++			hm1092_ep: endpoint {
++				data-lanes = <1>;
++				link-frequencies = /bits/ 64 <180480000>;
++				remote-endpoint = <&csiphy0_in_ep>;
++			};
++		};
++	};
++};
++
+ &cci1 {
+ 	status = "okay";
+ };
+@@ -158,6 +216,27 @@ ov02c10_ep: endpoint {
+ 	};
+ };
+ 
++&csiphy0 {
++	vdda-0p9-supply = <&vreg_l2c_0p8>;
++	vdda-1p2-supply = <&vreg_l1c_1p2>;
++
++	status = "okay";
++};
++
++&csiphy0_in_port {
++	csiphy0_in_ep: endpoint {
++		bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
++		data-lanes = <1>;
++		remote-endpoint = <&hm1092_ep>;
++	};
++};
++
++&csiphy0_out_port {
++	csiphy0_out_ep: endpoint {
++		remote-endpoint = <&camss_csiphy0_inep>;
++	};
++};
++
+ &csiphy4 {
+ 	vdda-0p9-supply = <&vreg_l2c_0p8>;
+ 	vdda-1p2-supply = <&vreg_l1c_1p2>;
+@@ -179,6 +258,19 @@ csiphy4_out_ep: endpoint {
+ 	};
+ };
+ 
++&pm8550_flash {
++	status = "okay";
++
++	ir_flash: led-0 {
++		function = LED_FUNCTION_FLASH;
++		color = <LED_COLOR_ID_IR>;
++		led-sources = <4>;
++		led-max-microamp = <180000>;
++		flash-max-microamp = <700000>;
++		flash-max-timeout-us = <1280000>;
++	};
++};
++
+ &gpu {
+ 	status = "okay";
+ };
+@@ -240,6 +332,22 @@ bluetooth {
+ };
+ 
+ &tlmm {
++	cam_ir_default: cam-ir-default-state {
++		mclk-pins {
++			pins = "gpio96";
++			function = "cam_mclk";
++			drive-strength = <16>;
++			bias-disable;
++		};
++
++		reset-n-pins {
++			pins = "gpio109";
++			function = "gpio";
++			drive-strength = <2>;
++			bias-disable;
++		};
++	};
++
+ 	cam_rgb_default: cam-rgb-default-state {
+ 		mclk-pins {
+ 			pins = "gpio100";
+diff --git a/drivers/media/i2c/hm1092.c b/drivers/media/i2c/hm1092.c
+index ac61fd59c..3ac13b4ce 100644
+--- a/drivers/media/i2c/hm1092.c
++++ b/drivers/media/i2c/hm1092.c
+@@ -9,6 +9,8 @@
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
++#include <linux/led-class-flash.h>
++#include <linux/leds.h>
+ #include <linux/module.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/regulator/consumer.h>
+@@ -578,8 +580,20 @@ struct hm1092 {
+ 	struct v4l2_ctrl *exposure;
+ 	const struct hm1092_mode *mode;
+ 	u8 mipi_lanes;
++
++	/* Optional IR illuminator, pulsed while streaming */
++	struct led_classdev_flash *flash;
++	struct delayed_work flash_work;
+ };
+ 
++/*
++ * The IR illuminator on e.g. the ASUS Zenbook A14 is a PMIC flash LED channel
++ * with a hardware safety timeout, so it cannot simply be left on: fire short
++ * strobes periodically while the sensor streams.
++ */
++#define HM1092_FLASH_TIMEOUT_US		50000	/* 50 ms per pulse */
++#define HM1092_FLASH_REFIRE_MS		100	/* 10 Hz */
++
+ static inline struct hm1092 *to_hm1092(struct v4l2_subdev *sd)
+ {
+ 	return container_of(sd, struct hm1092, sd);
+@@ -748,6 +762,76 @@ static void hm1092_update_pad_format(const struct hm1092_mode *mode,
+ 	fmt->xfer_func = V4L2_XFER_FUNC_NONE;
+ }
+ 
++static void hm1092_flash_fire(struct hm1092 *hm1092)
++{
++	struct led_classdev_flash *flash = hm1092->flash;
++
++	/*
++	 * Release the controller's flash-current accounting first (a bare
++	 * re-strobe is treated as "current still in use" and fires at 0 mA),
++	 * then re-arm at full current and strobe.
++	 */
++	led_set_flash_strobe(flash, false);
++	led_set_flash_brightness(flash, flash->brightness.max);
++	led_set_flash_timeout(flash, HM1092_FLASH_TIMEOUT_US);
++	led_set_flash_strobe(flash, true);
++}
++
++static void hm1092_flash_work(struct work_struct *work)
++{
++	struct hm1092 *hm1092 =
++		container_of(to_delayed_work(work), struct hm1092, flash_work);
++
++	hm1092_flash_fire(hm1092);
++	schedule_delayed_work(&hm1092->flash_work,
++			      msecs_to_jiffies(HM1092_FLASH_REFIRE_MS));
++}
++
++static void hm1092_flash_enable(struct hm1092 *hm1092)
++{
++	if (!hm1092->flash)
++		return;
++
++	hm1092_flash_fire(hm1092);
++	schedule_delayed_work(&hm1092->flash_work,
++			      msecs_to_jiffies(HM1092_FLASH_REFIRE_MS));
++}
++
++static void hm1092_flash_disable(struct hm1092 *hm1092)
++{
++	if (!hm1092->flash)
++		return;
++
++	cancel_delayed_work_sync(&hm1092->flash_work);
++	led_set_flash_strobe(hm1092->flash, false);
++}
++
++/* Optional: the IR illuminator flash LED referenced by the "leds" phandle */
++static int hm1092_get_flash(struct hm1092 *hm1092)
++{
++	struct led_classdev *cdev;
++
++	cdev = devm_of_led_get_optional(hm1092->dev, 0);
++	if (IS_ERR(cdev))
++		return dev_err_probe(hm1092->dev, PTR_ERR(cdev),
++				     "failed to get IR illuminator LED\n");
++	if (!cdev)
++		return 0;
++
++	if (!(cdev->flags & LED_DEV_CAP_FLASH)) {
++		dev_warn(hm1092->dev,
++			 "'leds' phandle is not a flash LED; IR illuminator disabled\n");
++		return 0;
++	}
++
++	hm1092->flash = lcdev_to_flcdev(cdev);
++	INIT_DELAYED_WORK(&hm1092->flash_work, hm1092_flash_work);
++	dev_info(hm1092->dev, "IR illuminator linked (max %u uA)\n",
++		 hm1092->flash->brightness.max);
++
++	return 0;
++}
++
+ static int hm1092_enable_streams(struct v4l2_subdev *sd,
+ 				 struct v4l2_subdev_state *state,
+ 				 u32 pad, u64 streams_mask)
+@@ -774,6 +858,8 @@ static int hm1092_enable_streams(struct v4l2_subdev *sd,
+ 			HM1092_STREAM_ON, NULL);
+ 	if (ret)
+ 		dev_err(hm1092->dev, "failed to start streaming\n");
++	else
++		hm1092_flash_enable(hm1092);
+ 
+ out:
+ 	if (ret)
+@@ -789,6 +875,7 @@ static int hm1092_disable_streams(struct v4l2_subdev *sd,
+ 	struct hm1092 *hm1092 = to_hm1092(sd);
+ 	int ret;
+ 
++	hm1092_flash_disable(hm1092);
+ 	ret = cci_write(hm1092->regmap, HM1092_REG_STREAM,
+ 			HM1092_STREAM_STANDBY, NULL);
+ 	pm_runtime_put(hm1092->dev);
+@@ -829,7 +916,6 @@ static int hm1092_enum_frame_size(struct v4l2_subdev *sd,
+ }
+ 
+ static int hm1092_get_selection(struct v4l2_subdev *sd,
+-				const struct v4l2_subdev_client_info *ci,
+ 				struct v4l2_subdev_state *state,
+ 				struct v4l2_subdev_selection *sel)
+ {
+@@ -1033,6 +1119,10 @@ static int hm1092_probe(struct i2c_client *client)
+ 
+ 	hm1092->dev = &client->dev;
+ 
++	ret = hm1092_get_flash(hm1092);
++	if (ret)
++		return ret;
++
+ 	hm1092->img_clk = devm_v4l2_sensor_clk_get(hm1092->dev, NULL);
+ 	if (IS_ERR(hm1092->img_clk))
+ 		return dev_err_probe(hm1092->dev, PTR_ERR(hm1092->img_clk),
+@@ -1089,7 +1179,12 @@ static int hm1092_probe(struct i2c_client *client)
+ 	 */
+ 	pm_runtime_enable(hm1092->dev);
+ 
+-	ret = v4l2_async_register_subdev_sensor(&hm1092->sd);
++	/*
++	 * The "leds" phandle points at the IR illuminator, not a privacy LED;
++	 * v4l2_async_register_subdev_sensor() would try to resolve it as one
++	 * and fail, so register the plain subdev.
++	 */
++	ret = v4l2_async_register_subdev(&hm1092->sd);
+ 	if (ret)
+ 		goto err_subdev;
+ 

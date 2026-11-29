@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kieran Bingham <kieran.bingham@ideasonboard.com>
+Date: Sun, 28 Jun 2026 11:22:16 +0100
+Subject: [PATCH 25/34] dt-bindings: media: Add macros for video interface
+ devices
+
+Add a new dt-bindings/media/video-interface-devices.h header that
+defines macros corresponding to the orientation enumeration types from
+media/video-interface-devices.yaml.
+
+This allows avoiding hardcoded constants in device tree sources.
+
+Reviewed-by: Laurent Pinchart <laurent.pinchart@ideasonboard.com>
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
+Acked-by: Sakari Ailus <sakari.ailus@linux.intel.com>
+Reviewed-by: Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>
+Reviewed-by: Frank Li <Frank.Li@nxp.com>
+Signed-off-by: Kieran Bingham <kieran.bingham@ideasonboard.com>
+Acked-by: Michael Riesch <michael.riesch@collabora.com>
+---
+ include/dt-bindings/media/video-interface-devices.h | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+ create mode 100644 include/dt-bindings/media/video-interface-devices.h
+
+diff --git a/include/dt-bindings/media/video-interface-devices.h b/include/dt-bindings/media/video-interface-devices.h
+new file mode 100644
+index 000000000..d2340b457
+--- /dev/null
++++ b/include/dt-bindings/media/video-interface-devices.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR MIT) */
++/*
++ * Copyright (C) 2026 Kieran Bingham <kieran.bingham@ideasonboard.com>
++ */
++
++#ifndef __DT_BINDINGS_MEDIA_VIDEO_INTERFACE_DEVICES_H__
++#define __DT_BINDINGS_MEDIA_VIDEO_INTERFACE_DEVICES_H__
++
++#define MEDIA_ORIENTATION_FRONT		0
++#define MEDIA_ORIENTATION_BACK		1
++#define MEDIA_ORIENTATION_EXTERNAL	2
++
++#endif /* __DT_BINDINGS_MEDIA_VIDEO_INTERFACE_DEVICES_H__ */

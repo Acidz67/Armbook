@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zenbook-a14-fedora <zenbook-a14-fedora@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 03:05:24 +0000
+Subject: [PATCH 27/34] media: qcom: camss: use 0-based lane positions for PHY
+ API CSIPHYs (local)
+
+With a PHY API CSIPHY (qcom,x1e80100-csi2-phy) the camss input endpoint
+uses standard video-interfaces numbering, data-lanes = <1 2>, the same as
+the CSI2 PHY driver, which converts with data_lanes[i] - 1. camss copied
+the values unchanged into lane_cfg, so csid_get_lane_assign() programmed
+DL0/DL1_INPUT_SEL = 0x21 (lanes 1,2) instead of 0x10 (lanes 0,1). The CSID
+then received nothing from the PHY, while the TPG path (pos = i) worked.
+
+Convert to 0-based positions for non-legacy (PHY API) CSIPHYs and reject a
+0 data lane there. Legacy CSIPHY boards are unchanged.
+
+Found on ASUS Zenbook A14 (X1P42100): TPG -> CSID0 -> RDI0 captures fine,
+OV02C10 -> CSIPHY4 -> CSID0 streamed 0 frames.
+---
+ drivers/media/platform/qcom/camss/camss.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
+index 8a29eaca1..a586ec50e 100644
+--- a/drivers/media/platform/qcom/camss/camss.c
++++ b/drivers/media/platform/qcom/camss/camss.c
+@@ -5081,6 +5081,29 @@ static int camss_parse_ports(struct camss *camss)
+ 		ret = camss_parse_endpoint_node(dev, ep, csd);
+ 		if (ret < 0)
+ 			goto err_cleanup;
++
++		/*
++		 * With a PHY API CSIPHY the camss input endpoint uses the
++		 * standard video-interfaces numbering (clock lane 0, data
++		 * lanes from 1), exactly like the CSI2 PHY driver which
++		 * converts with data_lanes[i] - 1. The CSID lane-assign
++		 * fields are 0-based physical lanes (as the TPG path uses),
++		 * so convert here too. Legacy CSIPHY boards keep their
++		 * existing 0-based numbering unchanged.
++		 */
++		if (!camss->legacy_phy) {
++			struct csiphy_lanes_cfg *lncfg = &csd->interface.csi2.lane_cfg;
++			unsigned int i;
++
++			for (i = 0; i < lncfg->num_data; i++) {
++				if (!lncfg->data[i].pos) {
++					dev_err(dev, "data-lanes must start at 1 for PHY API CSIPHYs\n");
++					ret = -EINVAL;
++					goto err_cleanup;
++				}
++				lncfg->data[i].pos--;
++			}
++		}
+ 	}
+ 
+ 	return 0;
