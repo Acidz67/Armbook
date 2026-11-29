@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # Per-frame Howdy diagnostics for the IR camera: darkness, faces found, match distance.
 # Usage: python3 howdy-debug.py [user] [exposure gain]   (distance < 0.35 = match)
-import sys, json, configparser, time
-sys.path.insert(0, '/usr/lib/python3.15/site-packages/howdy')
+import sys, json, configparser, time, glob, getpass
+sys.path.insert(0, sorted(glob.glob('/usr/lib/python3*/site-packages/howdy'))[-1])
 import cv2, dlib, numpy as np
 import paths_factory
 from recorders.video_capture import VideoCapture
-user = sys.argv[1] if len(sys.argv) > 1 else 'arm'
+user = sys.argv[1] if len(sys.argv) > 1 else getpass.getuser()
 enc = []
 for m in json.load(open(paths_factory.user_model_path(user))): enc += m["data"]
 enc = np.array(enc)
