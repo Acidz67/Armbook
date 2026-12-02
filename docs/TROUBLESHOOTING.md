@@ -43,6 +43,29 @@ sudo grubby --update-kernel=ALL --args=mem_sleep_default=s2idle
 
 If it still freezes, run `journalctl -b -1 -k | tail -50` after the next boot and attach the output to an issue.
 
+## Shut down restarts the laptop instead of turning it off
+
+Shut down once, let it come back up, then run:
+
+```bash
+sudo ./poweroff-check.sh
+```
+
+It reads how the previous boot ended and tells you which of these it is:
+
+- **Linux asked for a restart, not a power off.** Usually pending updates: Fedora installs offline updates during shutdown and then restarts. Finish them once (`sudo dnf offline reboot`, or let Discover finish), then shut down again. Also try `sudo systemctl poweroff` in a terminal, which skips the desktop's button.
+- **Linux asked for power off, and the machine restarted anyway, or the log just stops.** By default Linux powers off through the UEFI firmware's `ResetSystem` call. Try the direct PSCI path instead:
+
+  ```bash
+  sudo ./poweroff-check.sh --try-psci   # adds efi=noruntime to every boot entry
+  ```
+
+  Reboot, then shut down. If it stays off, keep it. If not, undo it with `sudo ./poweroff-check.sh --undo`. With `efi=noruntime` Linux can't use the UEFI runtime services, so firmware capsule updates from `fwupd` don't work; EFI variables and the clock on this laptop go through a separate Qualcomm path (`qcom_qseecom`), so they should keep working.
+- **It only restarts with the charger or a USB-C device plugged in.** Try once on battery with nothing connected. If it stays off, the charger is waking it, not Linux.
+- **Crash records in pstore.** Something crashes during shutdown, and the crash restarts the laptop. Attach `sudo ./poweroff-check.sh --report` to an issue.
+
+If the previous boot has no log, make the journal persistent first (`sudo mkdir -p /var/log/journal && sudo systemctl restart systemd-journald`) and try again.
+
 ## Undo everything
 
 ```bash
