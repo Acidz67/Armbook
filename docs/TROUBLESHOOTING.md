@@ -53,6 +53,7 @@ sudo ./poweroff-check.sh
 
 It reads how the previous boot ended and tells you which of these it is:
 
+- **It goes to a blue or dark "Installing updates" screen, then restarts, and shutting down from the login screen afterwards works.** That's Fedora's offline updates: Discover downloads updates in the background and installs them at the next shutdown, then restarts. It's not a power fault. To stop it, open Discover → Settings (or System Settings → Software Update) and set updates to apply manually, or install them with "Update and restart" yourself.
 - **Linux asked for a restart, not a power off.** Usually pending updates: Fedora installs offline updates during shutdown and then restarts. Finish them once (`sudo dnf offline reboot`, or let Discover finish), then shut down again. Also try `sudo systemctl poweroff` in a terminal, which skips the desktop's button.
 - **Linux asked for power off, and the machine restarted anyway, or the log just stops.** By default Linux powers off through the UEFI firmware's `ResetSystem` call. Try the direct PSCI path instead:
 

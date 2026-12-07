@@ -96,6 +96,19 @@ else
   line /system-update "none"
 fi
 command -v dnf >/dev/null && dnf offline status 2>/dev/null | sed 's/^/  /' | head -5
+act=/var/lib/PackageKit/offline-update-action
+[[ -r $act ]] && line "After updating" "$(cat "$act")"
+if [[ $EUID -eq 0 ]]; then
+  ran="$(journalctl -q --no-pager -o short -u packagekit-offline-update.service -u dnf5-offline-transaction.service --since -14d 2>/dev/null | grep -iE 'start|finish|reboot|power' | tail -6)"
+  if [[ -n $ran ]]; then
+    note "Updates were installed during a shutdown recently. That boot shows a blue/dark"
+    note "'Installing updates' screen and then RESTARTS. This is normal Fedora behaviour,"
+    note "not a power fault. Shutting down again afterwards powers off."
+    sed 's/^/    /' <<<"$ran"
+  else
+    line "Recent runs" "no offline update installs in the last 14 days"
+  fi
+fi
 
 # --- Power-off path ----------------------------------------------------------------
 hdr "Power-off path"
