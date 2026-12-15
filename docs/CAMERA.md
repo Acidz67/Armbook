@@ -38,6 +38,7 @@ sudo ./install-camera.sh          # menu
 | 0029 | OV02C10: runtime-PM autosuspend, minimum power-off time, retry the mode write. Fixes `cci timeout` / `failed to set mode` when apps restart the camera quickly | this project |
 | 0030–0032 | HM1092 driver (v8) | Ramshouriesh, Jake Steinman |
 | 0033–0034 | HM1092 build fixes for 7.2, IR LED strobe while streaming, A14 Purwa wiring (CCI0 @0x24, CSIPHY0, MCLK0 19.2 MHz, l7m/l4m, PM8550 flash channel 4) | this project, based on the A14 HM1092 series |
+| 0035 | A14 DisplayPort/HDMI audio links (same as the T14s) | this project |
 
 ## How the IR camera reaches Howdy
 

@@ -141,6 +141,12 @@ if [[ -r /proc/asound/cards ]] && grep -q '\[' /proc/asound/cards; then
       wp_out="$(wpctl status 2>/dev/null)"
     fi
   fi
+  if [[ -d $DT_ROOT/sound/displayport-2-dai-link ]]; then
+    pass hdmi-audio "DisplayPort/HDMI audio links present"
+  else
+    wrn hdmi-audio "no HDMI/DisplayPort audio in this device tree"
+    hint "run: sudo ./hdmi-audio.sh   (adds a boot entry with HDMI audio)"
+  fi
   if [[ -n $wp_out ]]; then
     sinks="$(sed -n '/Sinks:/,/Sources:/p' <<<"$wp_out")"
     if grep -qi 'dummy' <<<"$sinks" || ! grep -q '[0-9]\.' <<<"$sinks"; then
