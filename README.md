@@ -59,6 +59,7 @@ Details, credits for the kernel patches and troubleshooting: [docs/CAMERA.md](do
 | `setup.sh` | One command: installs the needed Fedora packages, then runs `install-firmware.sh`. |
 | `install-firmware.sh` | Downloads the Asus driver package (or uses ones you downloaded), unpacks it and installs the firmware your device tree asks for, plus the Wi-Fi board file. Adds it to the initramfs. `--dry-run` shows what it would do. |
 | `hwtest.sh` | Checks firmware, DSPs, battery, Wi-Fi, Bluetooth, audio, camera, GPU, backlight, input, USB and suspend. Prints PASS, FAIL or WARN for each. `--report` saves a file you can attach to an issue. |
+| `hdmi-audio.sh` | Sound over HDMI and USB-C DisplayPort. Adds an "(HDMI audio)" boot entry with a fixed device tree; `--check`, `--make-default`, `--undo`. |
 | `uninstall.sh` | Removes everything `install-firmware.sh` added. |
 | `install-camera.sh` | Cameras and face login: camera kernel, Howdy, face registration, PAM for sudo and the lock screen. `status` and `uninstall` too. |
 | `build-kernel.sh` | Builds and installs the camera kernel (used by `install-camera.sh`). `--make-default`, `--remove`. Your Fedora kernels stay installed. |

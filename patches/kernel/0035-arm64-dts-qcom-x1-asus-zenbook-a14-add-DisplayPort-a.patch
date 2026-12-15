@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: zenbook-a14-fedora <zenbook-a14-fedora@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 22:51:21 +0000
+Subject: [PATCH 35/35] arm64: dts: qcom: x1-asus-zenbook-a14: add DisplayPort
+ and HDMI audio (local)
+
+The Zenbook A14 sound card only describes the speakers, headset and
+microphones, so the two USB-C DisplayPort outputs and the HDMI port
+(DP2 through the Parade PS185HDM bridge) have no audio. Add the
+DisplayPort 0/1/2 playback DAI links the same way the ThinkPad T14s
+does. The Zenbook topology in linux-firmware is built from the T14s one
+and already has the DISPLAY_PORT_RX_0..2 graphs, and alsa-ucm-conf maps
+the Zenbook to the T14s profile with HDMI0/1/2 devices, so nothing else
+is needed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../boot/dts/qcom/x1-asus-zenbook-a14.dtsi    | 48 +++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi b/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
+index 318cccb..8c70c18 100644
+--- a/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
++++ b/arch/arm64/boot/dts/qcom/x1-asus-zenbook-a14.dtsi
+@@ -227,6 +227,54 @@
+ 				"VA DMIC1", "VA MIC BIAS1",
+ 				"TX SWR_INPUT1", "ADC2_OUTPUT";
+ 
++		displayport-0-dai-link {
++			link-name = "DisplayPort0 Playback";
++
++			codec {
++				sound-dai = <&mdss_dp0>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai DISPLAY_PORT_RX_0>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++
++		displayport-1-dai-link {
++			link-name = "DisplayPort1 Playback";
++
++			codec {
++				sound-dai = <&mdss_dp1>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai DISPLAY_PORT_RX_1>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++
++		displayport-2-dai-link {
++			link-name = "DisplayPort2 Playback";
++
++			codec {
++				sound-dai = <&mdss_dp2>;
++			};
++
++			cpu {
++				sound-dai = <&q6apmbedai DISPLAY_PORT_RX_2>;
++			};
++
++			platform {
++				sound-dai = <&q6apm>;
++			};
++		};
++
+ 		va-dai-link {
+ 			link-name = "VA Capture";
+ 
+-- 
+2.43.0
+

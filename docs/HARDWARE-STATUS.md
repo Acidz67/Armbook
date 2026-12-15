@@ -9,6 +9,7 @@ Status after running `setup.sh` on a current Fedora kernel. "Firmware" means it 
 | NVMe, USB-C, USB-A | Works | USB-A and DisplayPort alt mode need firmware |
 | Battery info and charging | Firmware | Battery readings come from the ADSP |
 | Speakers, microphones, headphone jack | Firmware | Also needs current `linux-firmware` and `alsa-ucm-conf` |
+| Audio over HDMI and USB-C DisplayPort | `hdmi-audio.sh` | The kernel's device tree leaves the DisplayPort audio links out; `hdmi-audio.sh` adds them (the camera kernel has them built in) |
 | Wi-Fi (WCN6855, ath11k) | Firmware | Needs the Asus board file |
 | Bluetooth | Works | |
 | GPU acceleration | Firmware | Fedora's `linux-firmware` usually has it already |
